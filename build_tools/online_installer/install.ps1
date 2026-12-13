@@ -11,13 +11,13 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 if (-not $InstallRoot) {
-    $InstallRoot = Join-Path $env:LOCALAPPDATA "Programs\Nexus AI Source"
+    $InstallRoot = Join-Path $env:LOCALAPPDATA "Programs\Nexus AI"
 }
 
 $repoArchive = "https://github.com/huutienpham35-commits/Nexus-AI/archive/refs/tags/v1.0.0.zip"
 $logFile = Join-Path $env:TEMP "Nexus-AI-Installer.log"
 $desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Nexus AI.lnk"
-$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusAISource"
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusAI"
 $script:installed = $false
 
 function Write-InstallLog([string]$Message) {
@@ -79,7 +79,7 @@ $answer = [System.Windows.Forms.MessageBox]::Show("Bạn có muốn gỡ Nexus A
 if ($answer -ne "Yes") { exit 0 }
 $appDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath("Desktop")) "Nexus AI.lnk") -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusAISource" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusAI" -Recurse -Force -ErrorAction SilentlyContinue
 $cleanup = Join-Path $env:TEMP ("nexus-ai-source-uninstall-" + [guid]::NewGuid().ToString("N") + ".cmd")
 @("@echo off", "timeout /t 2 /nobreak >nul", "rmdir /s /q `"$appDir`"", "del /q `"%~f0`"") | Set-Content -LiteralPath $cleanup -Encoding ASCII
 Start-Process -FilePath $cleanup -WindowStyle Hidden
@@ -196,54 +196,159 @@ if ($Silent) {
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Cài đặt Nexus AI v1.0.0"
 $form.StartPosition = "CenterScreen"
-$form.ClientSize = New-Object Drawing.Size(590, 360)
+$form.ClientSize = New-Object Drawing.Size(680, 460)
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
-$form.BackColor = [Drawing.Color]::FromArgb(248, 239, 226)
+$form.BackColor = [Drawing.Color]::FromArgb(250, 247, 242)
+$form.Font = New-Object Drawing.Font("Segoe UI", 9)
+
+$header = New-Object System.Windows.Forms.Panel
+$header.Location = New-Object Drawing.Point(0, 0)
+$header.Size = New-Object Drawing.Size(680, 108)
+$header.BackColor = [Drawing.Color]::FromArgb(34, 27, 47)
+$form.Controls.Add($header)
 
 $title = New-Object System.Windows.Forms.Label
 $title.Text = "Nexus AI"
-$title.Font = New-Object Drawing.Font("Segoe UI", 24, [Drawing.FontStyle]::Bold)
-$title.Location = New-Object Drawing.Point(32, 24)
+$title.ForeColor = [Drawing.Color]::White
+$title.Font = New-Object Drawing.Font("Segoe UI", 25, [Drawing.FontStyle]::Bold)
+$title.Location = New-Object Drawing.Point(34, 18)
 $title.AutoSize = $true
-$form.Controls.Add($title)
+$header.Controls.Add($title)
 
 $info = New-Object System.Windows.Forms.Label
-$info.Text = "Bộ cài online sẽ kiểm tra Python, Node.js và tự cài toàn bộ thư viện cần thiết. Cần kết nối Internet trong lần cài đầu tiên."
-$info.Location = New-Object Drawing.Point(36, 78)
-$info.Size = New-Object Drawing.Size(520, 54)
-$form.Controls.Add($info)
+$info.Text = "Bộ cài online · Tự kiểm tra Python, Node.js và thư viện cần thiết"
+$info.ForeColor = [Drawing.Color]::FromArgb(220, 211, 235)
+$info.Location = New-Object Drawing.Point(38, 65)
+$info.Size = New-Object Drawing.Size(600, 28)
+$header.Controls.Add($info)
 
 $pathLabel = New-Object System.Windows.Forms.Label
-$pathLabel.Text = "Vị trí cài đặt: $InstallRoot"
-$pathLabel.Location = New-Object Drawing.Point(36, 137)
-$pathLabel.Size = New-Object Drawing.Size(520, 36)
+$pathLabel.Text = "VỊ TRÍ CÀI ĐẶT"
+$pathLabel.Font = New-Object Drawing.Font("Segoe UI", 9, [Drawing.FontStyle]::Bold)
+$pathLabel.ForeColor = [Drawing.Color]::FromArgb(75, 63, 84)
+$pathLabel.Location = New-Object Drawing.Point(36, 132)
+$pathLabel.AutoSize = $true
 $form.Controls.Add($pathLabel)
 
+$pathBox = New-Object System.Windows.Forms.TextBox
+$pathBox.Text = $InstallRoot
+$pathBox.Location = New-Object Drawing.Point(38, 158)
+$pathBox.Size = New-Object Drawing.Size(510, 28)
+$pathBox.Font = New-Object Drawing.Font("Segoe UI", 10)
+$form.Controls.Add($pathBox)
+
+$browse = New-Object System.Windows.Forms.Button
+$browse.Text = "CHỌN..."
+$browse.Location = New-Object Drawing.Point(558, 156)
+$browse.Size = New-Object Drawing.Size(86, 31)
+$browse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = "Chọn thư mục cài đặt Nexus AI"
+    $dialog.SelectedPath = $pathBox.Text
+    $dialog.ShowNewFolderButton = $true
+    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        $pathBox.Text = Join-Path $dialog.SelectedPath "Nexus AI"
+    }
+})
+$form.Controls.Add($browse)
+
 $status = New-Object System.Windows.Forms.Label
-$status.Text = "Sẵn sàng kiểm tra và cài đặt thư viện."
-$status.Location = New-Object Drawing.Point(36, 184)
-$status.Size = New-Object Drawing.Size(520, 42)
+$status.Text = "Sẵn sàng cài đặt thư viện. Cần kết nối Internet."
+$status.Location = New-Object Drawing.Point(38, 216)
+$status.Size = New-Object Drawing.Size(606, 42)
 $form.Controls.Add($status)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Location = New-Object Drawing.Point(36, 234)
-$progress.Size = New-Object Drawing.Size(520, 22)
+$progress.Location = New-Object Drawing.Point(38, 264)
+$progress.Size = New-Object Drawing.Size(606, 24)
+$progress.Style = "Continuous"
 $form.Controls.Add($progress)
+
+$percentLabel = New-Object System.Windows.Forms.Label
+$percentLabel.Text = "0%"
+$percentLabel.Font = New-Object Drawing.Font("Segoe UI", 9, [Drawing.FontStyle]::Bold)
+$percentLabel.Location = New-Object Drawing.Point(600, 296)
+$percentLabel.Size = New-Object Drawing.Size(44, 24)
+$percentLabel.TextAlign = "MiddleRight"
+$form.Controls.Add($percentLabel)
+
+$details = New-Object System.Windows.Forms.Label
+$details.Text = "Tất cả thành phần được cài trong môi trường riêng, không làm thay đổi thư viện Python của hệ thống."
+$details.ForeColor = [Drawing.Color]::FromArgb(100, 91, 107)
+$details.Location = New-Object Drawing.Point(38, 326)
+$details.Size = New-Object Drawing.Size(606, 36)
+$form.Controls.Add($details)
 
 $cancel = New-Object System.Windows.Forms.Button
 $cancel.Text = "HỦY"
-$cancel.Location = New-Object Drawing.Point(292, 292)
-$cancel.Size = New-Object Drawing.Size(104, 42)
-$cancel.Add_Click({ $form.Close() })
+$cancel.Location = New-Object Drawing.Point(382, 390)
+$cancel.Size = New-Object Drawing.Size(118, 42)
 $form.Controls.Add($cancel)
 
 $install = New-Object System.Windows.Forms.Button
-$install.Text = "KIỂM TRA VÀ CÀI ĐẶT"
+$install.Text = "CÀI ĐẶT"
 $install.Font = New-Object Drawing.Font("Segoe UI", 9, [Drawing.FontStyle]::Bold)
-$install.Location = New-Object Drawing.Point(406, 292)
-$install.Size = New-Object Drawing.Size(150, 42)
+$install.Location = New-Object Drawing.Point(510, 390)
+$install.Size = New-Object Drawing.Size(134, 42)
+$install.BackColor = [Drawing.Color]::FromArgb(124, 77, 255)
+$install.ForeColor = [Drawing.Color]::White
+$install.FlatStyle = "Flat"
 $form.Controls.Add($install)
+
+$script:installProcess = $null
+$script:closeRequested = $false
+
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 250
+$timer.Add_Tick({
+    if (Test-Path -LiteralPath $logFile) {
+        $last = Get-Content -LiteralPath $logFile -Tail 1 -ErrorAction SilentlyContinue
+        if ($last -match '\s(\d{1,3})%\s(.+)$') {
+            $value = [Math]::Min(100, [Math]::Max(0, [int]$matches[1]))
+            $progress.Value = $value
+            $percentLabel.Text = "$value%"
+            $status.Text = $matches[2]
+        }
+    }
+    if ($script:installProcess -and $script:installProcess.HasExited) {
+        $timer.Stop()
+        $pathBox.Enabled = $true
+        $browse.Enabled = $true
+        $cancel.Enabled = $true
+        if ($script:installProcess.ExitCode -eq 0) {
+            $script:installed = $true
+            $progress.Value = 100
+            $percentLabel.Text = "100%"
+            $status.Text = "Cài đặt hoàn tất. Nexus AI đã sẵn sàng."
+            $install.Text = "MỞ NEXUS AI"
+            $install.Enabled = $true
+            $cancel.Text = "ĐÓNG"
+        } else {
+            $status.Text = "Cài đặt thất bại. Xem log: $logFile"
+            $install.Text = "THỬ LẠI"
+            $install.Enabled = $true
+            [System.Windows.Forms.MessageBox]::Show("Quá trình cài đặt gặp lỗi.`n`nLog: $logFile", "Nexus AI", "OK", "Error") | Out-Null
+        }
+        $script:installProcess = $null
+    }
+})
+
+$cancel.Add_Click({
+    if ($script:installProcess -and -not $script:installProcess.HasExited) {
+        $answer = [System.Windows.Forms.MessageBox]::Show("Cài đặt đang chạy. Bạn có muốn hủy không?", "Nexus AI", "YesNo", "Warning")
+        if ($answer -eq "Yes") {
+            Stop-Process -Id $script:installProcess.Id -Force -ErrorAction SilentlyContinue
+            $timer.Stop()
+            $status.Text = "Đã hủy cài đặt."
+            $install.Enabled = $true
+            $pathBox.Enabled = $true
+            $browse.Enabled = $true
+            $cancel.Enabled = $true
+            $script:installProcess = $null
+        }
+    } else { $form.Close() }
+})
 
 $install.Add_Click({
     if ($script:installed) {
@@ -252,27 +357,29 @@ $install.Add_Click({
         $form.Close()
         return
     }
+    $selectedPath = $pathBox.Text.Trim()
+    if (-not $selectedPath -or -not [IO.Path]::IsPathRooted($selectedPath)) {
+        [System.Windows.Forms.MessageBox]::Show("Hãy nhập một đường dẫn cài đặt đầy đủ.", "Nexus AI", "OK", "Warning") | Out-Null
+        return
+    }
+    $InstallRoot = $selectedPath
     $install.Enabled = $false
-    $cancel.Enabled = $false
-    try {
-        Install-NexusAI {
-            param($percent, $message)
-            Write-InstallLog "$percent% $message"
-            $progress.Value = $percent
-            $status.Text = $message
-            [System.Windows.Forms.Application]::DoEvents()
-        }
-        $script:installed = $true
-        $install.Text = "MỞ NEXUS AI"
-        $install.Enabled = $true
-        $cancel.Text = "ĐÓNG"
-        $cancel.Enabled = $true
-    } catch {
-        Write-InstallLog "LỖI: $($_.Exception.ToString())"
-        $status.Text = "Cài đặt thất bại. Xem log: $logFile"
-        [System.Windows.Forms.MessageBox]::Show("$($_.Exception.Message)`n`nLog: $logFile", "Nexus AI", "OK", "Error") | Out-Null
-        $install.Enabled = $true
-        $cancel.Enabled = $true
+    $pathBox.Enabled = $false
+    $browse.Enabled = $false
+    $progress.Value = 0
+    $percentLabel.Text = "0%"
+    $status.Text = "Đang khởi động trình cài đặt nền..."
+    Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue
+    $sourceArgument = if ($SourceArchive) { " -SourceArchive `"$SourceArchive`"" } else { "" }
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallRoot `"$InstallRoot`"$sourceArgument -Silent -NoLaunch"
+    $script:installProcess = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    $timer.Start()
+})
+
+$form.Add_FormClosing({ param($sender, $eventArgs)
+    if ($script:installProcess -and -not $script:installProcess.HasExited) {
+        $eventArgs.Cancel = $true
+        $cancel.PerformClick()
     }
 })
 
