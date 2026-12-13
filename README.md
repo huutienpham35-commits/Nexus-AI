@@ -25,9 +25,9 @@ Nexus AI là ứng dụng trợ lý AI desktop dành cho Windows, xây dựng b�
 
 ### Người dùng Windows
 
-Khuyến nghị tải duy nhất file `Nexus-AI-v1.0.0.exe` trong mục [Releases](https://github.com/huutienpham35-commits/Nexus-AI/releases). Bộ cài có giao diện, thanh tiến độ và đã chứa toàn bộ Python runtime, PySide6, Qt WebEngine, React cùng các thư viện cần thiết. Máy đích không cần cài Python, Node.js hoặc tải thêm thư viện.
+File `Nexus-AI-v1.0.0.exe` trong mục [Releases](https://github.com/huutienpham35-commits/Nexus-AI/releases) là bộ cài online dung lượng nhỏ. Khi chạy, bộ cài hiển thị giao diện và thanh tiến độ, kiểm tra Python/Node.js, tự cài thành phần còn thiếu qua winget, tải source rồi cài toàn bộ thư viện vào `.venv`. Máy đích cần kết nối Internet trong lần cài đầu tiên.
 
-Bản `Nexus-AI-v1.0.0-Windows-x64.zip` vẫn được cung cấp cho nhu cầu portable; cần giải nén toàn bộ trước khi chạy `Nexus AI.exe`.
+Bản `Nexus-AI-v1.0.0-Windows-x64.zip` là bản portable offline đã chứa toàn bộ runtime và thư viện trong `_internal`; cần giải nén toàn bộ trước khi chạy `Nexus AI.exe`.
 
 ### Chạy từ source
 
@@ -74,6 +74,12 @@ Tạo installer EXE một file sau khi build:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build_tools\build_installer.ps1
+```
+
+Tạo bootstrap online EXE dung lượng nhỏ:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build_tools\build_online_installer.ps1
 ```
 
 ## Dữ liệu người dùng
