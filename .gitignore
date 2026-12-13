@@ -64,9 +64,6 @@ schedules.json
 Thumbs.db
 Desktop.ini
 
-# Per-machine launcher (source entry point is app/main.py)
-/run_app.bat
-
 # Temporary/editor files
 *.tmp
 *.temp

@@ -30,7 +30,13 @@ node .\build_tools\compile_frontend.js
 .\.venv\Scripts\python.exe .\app\main.py
 ```
 
-File `run_app.bat` là launcher riêng theo máy và không được đưa vào repository. Entry point chính thức của source là `app/main.py`.
+Sau khi đã tạo `.venv` và cài dependencies, có thể chạy nhanh bằng:
+
+```powershell
+.\run_app.bat
+```
+
+Entry point chính thức của source là `app/main.py`.
 
 ## Build EXE
 
