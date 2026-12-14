@@ -30,11 +30,16 @@ Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -ErrorAction SilentlyCont
 New-Item -ItemType Directory -Path (Join-Path $payloadRoot "frontend\dist") -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "frontend\dist\index.html") -Destination (Join-Path $payloadRoot "frontend\dist\index.html")
 Copy-Item -LiteralPath (Join-Path $root "frontend\dist\vendor") -Destination (Join-Path $payloadRoot "frontend\dist\vendor") -Recurse -Force
+Get-ChildItem -LiteralPath (Join-Path $root "frontend\dist") -File -Filter "app-icon*.png" | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $payloadRoot "frontend\dist") -Force
+}
 $requiredPayload = @(
     (Join-Path $payloadRoot "app\main.py"),
     (Join-Path $payloadRoot "core\config.py"),
     (Join-Path $payloadRoot "config\requirements-runtime.txt"),
-    (Join-Path $payloadRoot "frontend\dist\index.html")
+    (Join-Path $payloadRoot "frontend\dist\index.html"),
+    (Join-Path $payloadRoot "frontend\dist\app-icon-32.png"),
+    (Join-Path $payloadRoot "frontend\dist\app-icon-60.png")
 )
 foreach ($required in $requiredPayload) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Source payload thiếu tệp bắt buộc: $required" }

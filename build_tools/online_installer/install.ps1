@@ -64,11 +64,25 @@ function Install-Python {
     Refresh-Path
 }
 
-function New-DesktopShortcut([string]$Pythonw, [string]$AppRoot) {
+function New-AppLauncher([string]$Pythonw, [string]$AppRoot) {
+    $launcher = Join-Path $AppRoot "Launch Nexus AI.vbs"
+    $dataDir = Join-Path $env:LOCALAPPDATA "NexusAI\InstalledData"
+    $mainScript = Join-Path $AppRoot "app\main.py"
+    $vbs = @"
+Set shell = CreateObject("WScript.Shell")
+shell.Environment("PROCESS")("NEXUS_DATA_DIR") = "$dataDir"
+shell.CurrentDirectory = "$AppRoot"
+shell.Run Chr(34) & "$Pythonw" & Chr(34) & " " & Chr(34) & "$mainScript" & Chr(34), 0, False
+"@
+    [IO.File]::WriteAllText($launcher, $vbs, [Text.Encoding]::Unicode)
+    return $launcher
+}
+
+function New-DesktopShortcut([string]$Launcher, [string]$AppRoot) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($desktopLink)
-    $shortcut.TargetPath = $Pythonw
-    $shortcut.Arguments = "`"$(Join-Path $AppRoot 'app\main.py')`""
+    $shortcut.TargetPath = "$env:WINDIR\System32\wscript.exe"
+    $shortcut.Arguments = "`"$Launcher`""
     $shortcut.WorkingDirectory = $AppRoot
     $shortcut.IconLocation = "$(Join-Path $AppRoot 'assets\icon.ico'),0"
     $shortcut.Description = "Nexus AI"
@@ -154,10 +168,11 @@ function Install-NexusAI([scriptblock]$OnStep) {
     }
     Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
     $pythonw = Join-Path $InstallRoot ".venv\Scripts\pythonw.exe"
-    New-DesktopShortcut $pythonw $InstallRoot
+    $launcher = New-AppLauncher $pythonw $InstallRoot
+    New-DesktopShortcut $launcher $InstallRoot
     Register-Uninstaller $InstallRoot
     & $OnStep 100 "Cài đặt hoàn tất."
-    if (-not $NoLaunch) { Start-Process -FilePath $pythonw -ArgumentList "`"$(Join-Path $InstallRoot 'app\main.py')`"" -WorkingDirectory $InstallRoot }
+    if (-not $NoLaunch) { Start-Process -FilePath "$env:WINDIR\System32\wscript.exe" -ArgumentList "`"$launcher`"" -WorkingDirectory $InstallRoot }
 }
 
 if ($Silent) {
@@ -269,7 +284,7 @@ $timer.Add_Tick({
 
 $cancel.Add_Click({ if ($script:worker -and -not $script:worker.HasExited) { Stop-Process -Id $script:worker.Id -Force; $timer.Stop(); $status.Text = "Đã hủy cài đặt."; $install.Enabled = $true; $pathBox.Enabled = $true; $browse.Enabled = $true; $script:worker = $null } else { $form.Close() } })
 $install.Add_Click({
-    if ($script:installed) { $pythonw = Join-Path $InstallRoot ".venv\Scripts\pythonw.exe"; Start-Process $pythonw -ArgumentList "`"$(Join-Path $InstallRoot 'app\main.py')`"" -WorkingDirectory $InstallRoot; $form.Close(); return }
+    if ($script:installed) { $launcher = Join-Path $InstallRoot "Launch Nexus AI.vbs"; Start-Process "$env:WINDIR\System32\wscript.exe" -ArgumentList "`"$launcher`"" -WorkingDirectory $InstallRoot; $form.Close(); return }
     $selected = $pathBox.Text.Trim(); if (-not [IO.Path]::IsPathRooted($selected)) { [System.Windows.Forms.MessageBox]::Show("Hãy nhập đường dẫn đầy đủ.") | Out-Null; return }
     $InstallRoot = $selected; $install.Enabled = $false; $pathBox.Enabled = $false; $browse.Enabled = $false; Remove-Item $logFile -Force -ErrorAction SilentlyContinue
     $sourceArg = if ($SourcePayload) { " -SourcePayload `"$SourcePayload`"" } else { "" }
