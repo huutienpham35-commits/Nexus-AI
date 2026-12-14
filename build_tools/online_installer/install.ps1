@@ -31,7 +31,62 @@ $script:installed = $false
 
 function Write-InstallLog([string]$Message) {
     $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Message"
-    Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        try { Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8; return }
+        catch { Start-Sleep -Milliseconds 40 }
+    }
+}
+
+function Download-Package([string]$Url, [string]$Destination, [scriptblock]$OnStep) {
+    Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+    $bits = Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue
+    if ($bits) {
+        $job = Start-BitsTransfer -Source $Url -Destination $Destination -DisplayName "Nexus AI v1.0.0" -Description "Đang tải ứng dụng" -Asynchronous
+        try {
+            $lastPercent = -1
+            while ($true) {
+                $job = Get-BitsTransfer -Id $job.Id -ErrorAction Stop
+                if ($job.JobState -eq "Transferred") {
+                    Complete-BitsTransfer -BitsJob $job
+                    break
+                }
+                if ($job.JobState -eq "TransientError") {
+                    Resume-BitsTransfer -BitsJob $job -Asynchronous | Out-Null
+                } elseif ($job.JobState -in @("Error", "Cancelled", "Acknowledged")) {
+                    throw "BITS tải thất bại: $($job.ErrorDescription)"
+                }
+                $total = [Math]::Max(1L, [long]$job.BytesTotal)
+                $received = [long]$job.BytesTransferred
+                $downloadPercent = [Math]::Min(100, [int](($received / $total) * 100))
+                if ($downloadPercent -ne $lastPercent) {
+                    $lastPercent = $downloadPercent
+                    $progressPercent = 5 + [int]($downloadPercent * 0.40)
+                    $doneMb = [Math]::Round($received / 1MB, 1)
+                    $totalMb = [Math]::Round($total / 1MB, 1)
+                    & $OnStep $progressPercent "Đang tải ứng dụng... $doneMb MB / $totalMb MB"
+                }
+                Start-Sleep -Milliseconds 300
+            }
+        } catch {
+            Remove-BitsTransfer -BitsJob $job -ErrorAction SilentlyContinue
+            throw
+        }
+        return
+    }
+
+    $lastError = $null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            & $OnStep 5 "Đang tải ứng dụng... lần $attempt/3"
+            Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -TimeoutSec 1800
+            return
+        } catch {
+            $lastError = $_
+            Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+            if ($attempt -lt 3) { Start-Sleep -Seconds (2 * $attempt) }
+        }
+    }
+    throw $lastError
 }
 
 function New-DesktopShortcut([string]$Executable, [string]$AppRoot) {
@@ -83,31 +138,7 @@ function Install-NexusAI([scriptblock]$OnStep) {
         Copy-Item -LiteralPath $PackageArchive -Destination $download -Force
     } else {
         & $OnStep 5 "Đang tải Nexus AI..."
-        $request = [Net.HttpWebRequest]::Create($packageUrl)
-        $request.UserAgent = "Nexus-AI-Installer/1.0.0"
-        $response = $request.GetResponse()
-        try {
-            $total = [Math]::Max(1, $response.ContentLength)
-            $input = $response.GetResponseStream()
-            $output = [IO.File]::Create($download)
-            try {
-                $buffer = New-Object byte[] (1024 * 1024)
-                $received = 0L
-                while (($read = $input.Read($buffer, 0, $buffer.Length)) -gt 0) {
-                    $output.Write($buffer, 0, $read)
-                    $received += $read
-                    $percent = 5 + [int](($received / $total) * 40)
-                    $doneMb = [Math]::Round($received / 1MB, 1)
-                    $totalMb = [Math]::Round($total / 1MB, 1)
-                    & $OnStep $percent "Đang tải ứng dụng... $doneMb MB / $totalMb MB"
-                }
-            } finally {
-                $output.Dispose()
-                $input.Dispose()
-            }
-        } finally {
-            $response.Dispose()
-        }
+        Download-Package $packageUrl $download $OnStep
     }
 
     & $OnStep 48 "Đang chuẩn bị..."
