@@ -36,6 +36,11 @@ def _local_root() -> Path:
 
 
 def _ascii_target(target: Path) -> Path:
+    try:
+        str(target.resolve()).encode("ascii")
+        return target.resolve()
+    except (UnicodeEncodeError, OSError):
+        pass
     root = _local_root()
     junction = root / "App"
     desired = target.resolve().parent
@@ -90,7 +95,7 @@ def ensure_desktop_shortcut(settings_mgr, name: str, icon: str = "") -> None:
     if not getattr(sys, "frozen", False):
         return
     target = str(Path(sys.executable).resolve())
-    signature = target + "|shortcut-v6-notification-identity"
+    signature = target + "|shortcut-v7-direct-ascii-target"
     if settings_mgr.get("desktop_shortcut_target", "") == signature:
         return
     link = create_desktop_shortcut(target, name, icon)
