@@ -9,6 +9,15 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class NexusDpi {
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+}
+'@
+try { [NexusDpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}
 
 if (-not $InstallRoot) {
     $InstallRoot = Join-Path $env:LOCALAPPDATA "Programs\Nexus AI"
@@ -128,7 +137,7 @@ function Install-NexusAI([scriptblock]$OnStep) {
         Invoke-WebRequest -Uri $repoArchive -OutFile $download -UseBasicParsing
     }
 
-    & $OnStep 42 "Đang giải nén mã nguồn..."
+    & $OnStep 42 "Đang chuẩn bị mã nguồn..."
     $extract = Join-Path $env:TEMP ("Nexus-AI-source-" + [guid]::NewGuid().ToString("N"))
     Expand-Archive -LiteralPath $download -DestinationPath $extract -Force
     if ((Test-Path -LiteralPath (Join-Path $extract "app\main.py")) -and (Test-Path -LiteralPath (Join-Path $extract "config"))) {
@@ -141,13 +150,15 @@ function Install-NexusAI([scriptblock]$OnStep) {
         if (-not $wrapper) { throw "Gói mã nguồn không hợp lệ hoặc thiếu app/config." }
         $sourcePath = $wrapper.FullName
     }
-    if (Test-Path -LiteralPath $InstallRoot) { Remove-Item -LiteralPath $InstallRoot -Recurse -Force }
-    New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
-    Copy-Item -Path (Join-Path $sourcePath "*") -Destination $InstallRoot -Recurse -Force
+    $workRoot = "$InstallRoot.installing"
+    $backupRoot = "$InstallRoot.previous"
+    Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
+    Copy-Item -Path (Join-Path $sourcePath "*") -Destination $workRoot -Recurse -Force
     Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
 
     & $OnStep 50 "Đang tạo môi trường Python riêng..."
-    $venv = Join-Path $InstallRoot ".venv"
+    $venv = Join-Path $workRoot ".venv"
     $resolvedPython = (Get-Command $python.File -ErrorAction Stop).Source
     & $resolvedPython @($python.Args) -m venv $venv
     if ($LASTEXITCODE -ne 0) { throw "Không tạo được môi trường Python." }
@@ -159,25 +170,43 @@ function Install-NexusAI([scriptblock]$OnStep) {
     if ($LASTEXITCODE -ne 0) { throw "Không cập nhật được pip." }
 
     & $OnStep 65 "Đang cài các thư viện AI và giao diện..."
-    & $venvPython -m pip install --disable-pip-version-check -r (Join-Path $InstallRoot "config\requirements-runtime.txt")
+    & $venvPython -m pip install --disable-pip-version-check -r (Join-Path $workRoot "config\requirements-runtime.txt")
     if ($LASTEXITCODE -ne 0) { throw "Không cài được thư viện Python. Xem log tại $logFile" }
 
     & $OnStep 86 "Đang biên dịch giao diện Nexus AI..."
-    Push-Location $InstallRoot
-    try { & $node.Source (Join-Path $InstallRoot "build_tools\compile_frontend.js") }
+    Push-Location $workRoot
+    try { & $node.Source (Join-Path $workRoot "build_tools\compile_frontend.js") }
     finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "Không biên dịch được giao diện frontend." }
 
     & $OnStep 94 "Đang kiểm tra và tạo shortcut..."
     $required = @(
-        (Join-Path $InstallRoot "app\main.py"),
-        (Join-Path $InstallRoot "frontend\dist\index.html"),
+        (Join-Path $workRoot "app\main.py"),
+        (Join-Path $workRoot "frontend\dist\index.html"),
         (Join-Path $venv "Lib\site-packages\PySide6\QtWebEngineCore.pyd"),
         $venvPythonw
     )
     foreach ($path in $required) {
         if (-not (Test-Path -LiteralPath $path)) { throw "Cài đặt thiếu tệp: $path" }
     }
+
+    & $OnStep 97 "Đang hoàn tất cài đặt..."
+    Get-Process -Name "Nexus AI" -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+    Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $InstallRoot) {
+        Move-Item -LiteralPath $InstallRoot -Destination $backupRoot -Force
+    }
+    try {
+        Move-Item -LiteralPath $workRoot -Destination $InstallRoot -Force
+    } catch {
+        if ((Test-Path -LiteralPath $backupRoot) -and -not (Test-Path -LiteralPath $InstallRoot)) {
+            Move-Item -LiteralPath $backupRoot -Destination $InstallRoot -Force
+        }
+        throw
+    }
+    Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $venvPythonw = Join-Path $InstallRoot ".venv\Scripts\pythonw.exe"
     New-DesktopShortcut $venvPythonw $InstallRoot
     Register-Uninstaller $InstallRoot
     & $OnStep 100 "Cài đặt hoàn tất."
@@ -188,15 +217,20 @@ function Install-NexusAI([scriptblock]$OnStep) {
 }
 
 if ($Silent) {
-    Install-NexusAI { param($percent, $message) Write-InstallLog "$percent% $message"; Write-Progress -Activity "Cài đặt Nexus AI" -Status $message -PercentComplete $percent }
-    exit 0
+    try {
+        Install-NexusAI { param($percent, $message) Write-InstallLog "$percent% $message"; Write-Progress -Activity "Cài đặt Nexus AI" -Status $message -PercentComplete $percent }
+        exit 0
+    } catch {
+        Write-InstallLog "LỖI: $($_.Exception.ToString())"
+        exit 1
+    }
 }
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Cài đặt Nexus AI v1.0.0"
 $form.StartPosition = "CenterScreen"
-$form.ClientSize = New-Object Drawing.Size(680, 460)
+$form.ClientSize = New-Object Drawing.Size(680, 390)
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
 $form.BackColor = [Drawing.Color]::FromArgb(250, 247, 242)
@@ -204,7 +238,7 @@ $form.Font = New-Object Drawing.Font("Segoe UI", 9)
 
 $header = New-Object System.Windows.Forms.Panel
 $header.Location = New-Object Drawing.Point(0, 0)
-$header.Size = New-Object Drawing.Size(680, 108)
+$header.Size = New-Object Drawing.Size(680, 96)
 $header.BackColor = [Drawing.Color]::FromArgb(34, 27, 47)
 $form.Controls.Add($header)
 
@@ -216,31 +250,24 @@ $title.Location = New-Object Drawing.Point(34, 18)
 $title.AutoSize = $true
 $header.Controls.Add($title)
 
-$info = New-Object System.Windows.Forms.Label
-$info.Text = "Bộ cài online · Tự kiểm tra Python, Node.js và thư viện cần thiết"
-$info.ForeColor = [Drawing.Color]::FromArgb(220, 211, 235)
-$info.Location = New-Object Drawing.Point(38, 65)
-$info.Size = New-Object Drawing.Size(600, 28)
-$header.Controls.Add($info)
-
 $pathLabel = New-Object System.Windows.Forms.Label
 $pathLabel.Text = "VỊ TRÍ CÀI ĐẶT"
 $pathLabel.Font = New-Object Drawing.Font("Segoe UI", 9, [Drawing.FontStyle]::Bold)
 $pathLabel.ForeColor = [Drawing.Color]::FromArgb(75, 63, 84)
-$pathLabel.Location = New-Object Drawing.Point(36, 132)
+$pathLabel.Location = New-Object Drawing.Point(36, 118)
 $pathLabel.AutoSize = $true
 $form.Controls.Add($pathLabel)
 
 $pathBox = New-Object System.Windows.Forms.TextBox
 $pathBox.Text = $InstallRoot
-$pathBox.Location = New-Object Drawing.Point(38, 158)
+$pathBox.Location = New-Object Drawing.Point(38, 144)
 $pathBox.Size = New-Object Drawing.Size(510, 28)
 $pathBox.Font = New-Object Drawing.Font("Segoe UI", 10)
 $form.Controls.Add($pathBox)
 
 $browse = New-Object System.Windows.Forms.Button
 $browse.Text = "CHỌN..."
-$browse.Location = New-Object Drawing.Point(558, 156)
+$browse.Location = New-Object Drawing.Point(558, 142)
 $browse.Size = New-Object Drawing.Size(86, 31)
 $browse.Add_Click({
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -255,12 +282,12 @@ $form.Controls.Add($browse)
 
 $status = New-Object System.Windows.Forms.Label
 $status.Text = "Sẵn sàng cài đặt thư viện. Cần kết nối Internet."
-$status.Location = New-Object Drawing.Point(38, 216)
+$status.Location = New-Object Drawing.Point(38, 196)
 $status.Size = New-Object Drawing.Size(606, 42)
 $form.Controls.Add($status)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Location = New-Object Drawing.Point(38, 264)
+$progress.Location = New-Object Drawing.Point(38, 242)
 $progress.Size = New-Object Drawing.Size(606, 24)
 $progress.Style = "Continuous"
 $form.Controls.Add($progress)
@@ -268,28 +295,21 @@ $form.Controls.Add($progress)
 $percentLabel = New-Object System.Windows.Forms.Label
 $percentLabel.Text = "0%"
 $percentLabel.Font = New-Object Drawing.Font("Segoe UI", 9, [Drawing.FontStyle]::Bold)
-$percentLabel.Location = New-Object Drawing.Point(600, 296)
+$percentLabel.Location = New-Object Drawing.Point(600, 272)
 $percentLabel.Size = New-Object Drawing.Size(44, 24)
 $percentLabel.TextAlign = "MiddleRight"
 $form.Controls.Add($percentLabel)
 
-$details = New-Object System.Windows.Forms.Label
-$details.Text = "Tất cả thành phần được cài trong môi trường riêng, không làm thay đổi thư viện Python của hệ thống."
-$details.ForeColor = [Drawing.Color]::FromArgb(100, 91, 107)
-$details.Location = New-Object Drawing.Point(38, 326)
-$details.Size = New-Object Drawing.Size(606, 36)
-$form.Controls.Add($details)
-
 $cancel = New-Object System.Windows.Forms.Button
 $cancel.Text = "HỦY"
-$cancel.Location = New-Object Drawing.Point(382, 390)
+$cancel.Location = New-Object Drawing.Point(382, 320)
 $cancel.Size = New-Object Drawing.Size(118, 42)
 $form.Controls.Add($cancel)
 
 $install = New-Object System.Windows.Forms.Button
 $install.Text = "CÀI ĐẶT"
 $install.Font = New-Object Drawing.Font("Segoe UI", 9, [Drawing.FontStyle]::Bold)
-$install.Location = New-Object Drawing.Point(510, 390)
+$install.Location = New-Object Drawing.Point(510, 320)
 $install.Size = New-Object Drawing.Size(134, 42)
 $install.BackColor = [Drawing.Color]::FromArgb(124, 77, 255)
 $install.ForeColor = [Drawing.Color]::White
