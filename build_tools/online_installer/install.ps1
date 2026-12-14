@@ -137,7 +137,7 @@ function Install-NexusAI([scriptblock]$OnStep) {
         Invoke-WebRequest -Uri $repoArchive -OutFile $download -UseBasicParsing
     }
 
-    & $OnStep 42 "Đang chuẩn bị mã nguồn..."
+    & $OnStep 42 "Đang chuẩn bị..."
     $extract = Join-Path $env:TEMP ("Nexus-AI-source-" + [guid]::NewGuid().ToString("N"))
     Expand-Archive -LiteralPath $download -DestinationPath $extract -Force
     if ((Test-Path -LiteralPath (Join-Path $extract "app\main.py")) -and (Test-Path -LiteralPath (Join-Path $extract "config"))) {
