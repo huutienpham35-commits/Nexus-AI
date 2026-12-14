@@ -41,11 +41,14 @@ function Download-Package([string]$Url, [string]$Destination, [scriptblock]$OnSt
     Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
     $bits = Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue
     if ($bits) {
-        $job = Start-BitsTransfer -Source $Url -Destination $Destination -DisplayName "Nexus AI v1.0.0" -Description "Đang tải ứng dụng" -Asynchronous
+        $displayName = "Nexus AI v1.0.0 " + [guid]::NewGuid().ToString("N")
+        Start-BitsTransfer -Source $Url -Destination $Destination -DisplayName $displayName -Description "Đang tải ứng dụng" -Asynchronous
+        $job = Get-BitsTransfer -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $displayName } | Select-Object -First 1
+        if (-not $job) { throw "Không tạo được tác vụ tải nền BITS." }
         try {
             $lastPercent = -1
             while ($true) {
-                $job = Get-BitsTransfer -Id $job.Id -ErrorAction Stop
+                $job = Get-BitsTransfer -Id $job.JobId -ErrorAction Stop
                 if ($job.JobState -eq "Transferred") {
                     Complete-BitsTransfer -BitsJob $job
                     break
@@ -68,7 +71,7 @@ function Download-Package([string]$Url, [string]$Destination, [scriptblock]$OnSt
                 Start-Sleep -Milliseconds 300
             }
         } catch {
-            Remove-BitsTransfer -BitsJob $job -ErrorAction SilentlyContinue
+            if ($job) { Remove-BitsTransfer -BitsJob $job -ErrorAction SilentlyContinue }
             throw
         }
         return
