@@ -23,7 +23,7 @@ else:
     if sys.platform == "win32":
         if getattr(sys, "frozen", False):
             local_root = os.environ.get("LOCALAPPDATA")
-            default_dir = Path(local_root) / "NexusAI" / "InstalledData" if local_root else BASE_DIR / "data"
+            default_dir = Path(local_root) / "NexusAI" / "Data" if local_root else BASE_DIR / "data"
         else:
             app_data_root = os.environ.get("APPDATA")
             default_dir = Path(app_data_root) / APP_ID if app_data_root else BASE_DIR / "data"

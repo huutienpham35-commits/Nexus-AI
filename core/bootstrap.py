@@ -5,6 +5,7 @@ import importlib.util
 import subprocess
 import sys
 import threading
+import os
 from pathlib import Path
 
 REQUIRED = {
@@ -17,6 +18,42 @@ REQUIRED = {
     "packaging": "packaging>=24.0",
     "speech_recognition": "SpeechRecognition>=3.10",
 }
+
+_DLL_HANDLES = []
+
+
+def configure_external_runtime():
+    """Expose third-party packages and native Qt/Shiboken DLLs to a frozen thin EXE."""
+    if not getattr(sys, "frozen", False):
+        return
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return
+    site_packages = Path(local) / "NexusAI" / "Runtime" / "site-packages"
+    if not site_packages.is_dir():
+        return
+    if str(site_packages) not in sys.path:
+        sys.path.insert(0, str(site_packages))
+    dll_dirs = [site_packages / "PySide6", site_packages / "shiboken6"]
+    existing = os.environ.get("PATH", "")
+    os.environ["PATH"] = os.pathsep.join([str(path) for path in dll_dirs if path.is_dir()] + [existing])
+    if hasattr(os, "add_dll_directory"):
+        for path in dll_dirs:
+            if path.is_dir():
+                try:
+                    _DLL_HANDLES.append(os.add_dll_directory(str(path)))
+                except OSError:
+                    pass
+    pyside = site_packages / "PySide6"
+    plugins = pyside / "plugins"
+    qml = pyside / "qml"
+    if plugins.is_dir():
+        os.environ.setdefault("QT_PLUGIN_PATH", str(plugins))
+    if qml.is_dir():
+        os.environ.setdefault("QML2_IMPORT_PATH", str(qml))
+
+
+configure_external_runtime()
 
 def _has(mod: str) -> bool:
     try:
@@ -33,9 +70,8 @@ def missing_packages():
     return out
 
 def ensure_dependencies() -> bool:
-
     if getattr(sys, "frozen", False):
-        return True
+        return not missing_packages()
     missing = missing_packages()
     if not missing:
         return True
