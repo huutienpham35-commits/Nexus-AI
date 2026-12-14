@@ -2,7 +2,7 @@
 
 Nexus AI là ứng dụng trợ lý AI desktop dành cho Windows, xây dựng bằng PySide6, Qt WebEngine và React. Ứng dụng hỗ trợ nhiều nhà cung cấp mô hình, hội thoại nền, tool call có bước duyệt, tìm kiếm web, thao tác tệp, lịch tác vụ, bộ nhớ người dùng và thông báo Windows.
 
-## Tính năng chính
+## TÍNH NĂNG CHÍNH
 
 - Giao diện desktop native kết hợp React, hỗ trợ nhiều giao diện và phông chữ.
 - Quản lý nhiều cuộc trò chuyện, thư mục, ghim, tìm kiếm và gửi nền.
@@ -15,21 +15,21 @@ Nexus AI là ứng dụng trợ lý AI desktop dành cho Windows, xây dựng b�
 - Nhập liệu bằng giọng nói, xem trước ảnh/video và đính kèm tệp bằng đường dẫn.
 - Lưu API key bằng Windows Credential Manager khi khả dụng.
 
-## Yêu cầu chạy source
+## YÊU CẦU CHẠY SOURCE
 
 - Windows 10 hoặc Windows 11 64-bit.
 - Python 3.11 trở lên.
 - Node.js dùng để biên dịch frontend.
 
-## Cài đặt
+## CÀI ĐẶT
 
-### Người dùng Windows
+### NGƯỜI DÙNG WINDOWS
 
 File `Nexus-AI-v1.0.0.exe` trong mục [Releases](https://github.com/huutienpham35-commits/Nexus-AI/releases) là bộ cài online dung lượng nhỏ. Khi chạy, bộ cài hiển thị giao diện và thanh tiến độ, kiểm tra Python/Node.js, tự cài thành phần còn thiếu qua winget, tải source rồi cài toàn bộ thư viện vào `.venv`. Máy đích cần kết nối Internet trong lần cài đầu tiên.
 
 Bản `Nexus-AI-v1.0.0-Windows-x64.zip` là bản portable offline đã chứa toàn bộ runtime và thư viện trong `_internal`; cần giải nén toàn bộ trước khi chạy `Nexus AI.exe`.
 
-### Chạy từ source
+### CHẠY TỪ SOURCE
 
 ```powershell
 py -3.12 -m venv .venv
@@ -46,7 +46,7 @@ Sau khi đã tạo `.venv` và cài dependencies, có thể chạy nhanh bằng:
 
 Entry point chính thức của source là `app/main.py`.
 
-## Build EXE
+## BUILD EXE
 
 ```powershell
 .\run_build.bat
@@ -82,7 +82,7 @@ Tạo bootstrap online EXE dung lượng nhỏ:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build_tools\build_online_installer.ps1
 ```
 
-## Dữ liệu người dùng
+## DỮ LIỆU NGƯỜI DÙNG
 
 Dữ liệu runtime được lưu ngoài source tại:
 
@@ -94,7 +94,7 @@ Thư mục này có thể chứa lịch sử chat, settings, logs, WebEngine pro
 
 Các dữ liệu runtime, database, log, `.vault`, settings, WebEngine cache, EXE, build output, screenshots và launcher local đều được loại khỏi Git bằng `.gitignore`. Build phát hành không chứa dữ liệu cá nhân.
 
-## Cấu trúc dự án
+## CẤU TRÚC DỰ ÁN
 
 ```text
 app/             Entry point ứng dụng
@@ -111,13 +111,13 @@ ui/              Qt Designer UI
 widgets/         Native Qt window và WebEngine host
 ```
 
-## Kiểm thử
+## KIỂM THỬ
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-## Bảo mật
+## BẢO MẬT
 
 - Không commit API key, token, database, settings hoặc dữ liệu chat.
 - Tool ghi file, tạo skill, cập nhật agent và lệnh rủi ro phải qua bước duyệt nếu auto-approve tắt.
@@ -125,10 +125,10 @@ widgets/         Native Qt window và WebEngine host
 - Nội dung web được đánh dấu là dữ liệu không đáng tin cậy trước khi đưa lại cho model.
 - Tệp lớn được đọc theo từng phần thay vì nạp toàn bộ vào RAM.
 
-## Phát hành
+## PHÁT HÀNH
 
 Tải bản Windows mới nhất trong mục [Releases](https://github.com/huutienpham35-commits/Nexus-AI/releases).
 
-## Tác giả
+## TÁC GIẢ
 
 Phạm Hữu Tiến
