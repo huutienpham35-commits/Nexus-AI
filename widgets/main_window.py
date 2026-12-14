@@ -4,16 +4,17 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSettings, QTimer, QUrl
-from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QSystemTrayIcon, QWidget
 from PySide6.QtGui import QIcon
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from core.chat_manager import ChatManager
-from core.config import BASE_DIR, UI_DIR, USER_DATA_DIR
+from core.config import BASE_DIR, USER_DATA_DIR
+from core.frontend_resource import EmbeddedFrontendServer, packaged_frontend_available
+from core.frontend_resource import packaged_app_icon
 from core.web_bridge import WebBridge
-from widgets.ui_loader import load_ui_file
 
 logger = logging.getLogger("NexusAI.MainWindow")
 
@@ -36,8 +37,8 @@ class MainWindow(QMainWindow):
         self.model_mgr = model_mgr
         self.chat_mgr = ChatManager(db, provider_mgr, self)
 
-        self.ui = load_ui_file(UI_DIR / "main_window.ui", self)
-        self.setCentralWidget(self.ui)
+        self.web_container = QWidget(self)
+        self.setCentralWidget(self.web_container)
         self.setWindowTitle("Nexus AI")
 
         self._restoring_window = True
@@ -66,7 +67,9 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         icon_path = BASE_DIR / "assets" / "icon.ico"
-        icon = self.windowIcon() if not self.windowIcon().isNull() else QIcon(str(icon_path))
+        icon = self.windowIcon() if not self.windowIcon().isNull() else packaged_app_icon()
+        if icon.isNull():
+            icon = QIcon(str(icon_path))
         self.tray_icon = QSystemTrayIcon(icon, self)
         self.tray_icon.setToolTip("Nexus AI")
         self.tray_icon.messageClicked.connect(self._restore_from_notification)
@@ -93,8 +96,8 @@ class MainWindow(QMainWindow):
             self.tray_icon.showMessage(title, message, self.tray_icon.icon(), 10000)
 
     def _setup_webview(self):
-        self.web_view = QWebEngineView(self.ui.web_container)
-        layout = QVBoxLayout(self.ui.web_container)
+        self.web_view = QWebEngineView(self.web_container)
+        layout = QVBoxLayout(self.web_container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.web_view)
@@ -129,11 +132,16 @@ class MainWindow(QMainWindow):
         self.web_channel.registerObject("pyBridge", self.web_bridge)
         self.web_page.setWebChannel(self.web_channel)
 
-        html_file = (BASE_DIR / "frontend" / "dist" / "index.html").resolve()
-        if not html_file.exists():
-            raise FileNotFoundError(f"React frontend not found: {html_file}")
-        self.web_view.load(QUrl.fromLocalFile(str(html_file)))
-        logger.info("Loaded Nexus AI React UI from %s", html_file)
+        if packaged_frontend_available():
+            self.frontend_server = EmbeddedFrontendServer()
+            self.web_view.load(QUrl(self.frontend_server.start()))
+            logger.info("Loaded embedded Nexus AI React UI")
+        else:
+            html_file = (BASE_DIR / "frontend" / "dist" / "index.html").resolve()
+            if not html_file.exists():
+                raise FileNotFoundError(f"React frontend not found: {html_file}")
+            self.web_view.load(QUrl.fromLocalFile(str(html_file)))
+            logger.info("Loaded Nexus AI React UI from %s", html_file)
 
     def _on_web_process_terminated(self, status, exit_code):
         logger.error("WebEngine render process terminated: status=%s exit_code=%s", status, exit_code)
@@ -171,6 +179,8 @@ class MainWindow(QMainWindow):
                     worker.wait(3000)
             if self.tray_icon is not None:
                 self.tray_icon.hide()
+            if hasattr(self, "frontend_server"):
+                self.frontend_server.close()
         except Exception as exc:
             logger.warning("Error while shutting down workers: %s", exc)
         super().closeEvent(event)

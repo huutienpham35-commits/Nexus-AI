@@ -90,7 +90,6 @@ function Install-NexusAI([scriptblock]$OnProgress) {
 
     $required = @(
         $appExe,
-        (Join-Path $InstallRoot "_internal\frontend\dist\index.html"),
         (Join-Path $InstallRoot "_internal\PySide6\Qt6WebEngineCore.dll")
     )
     foreach ($path in $required) {

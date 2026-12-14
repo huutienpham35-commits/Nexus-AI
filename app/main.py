@@ -24,6 +24,7 @@ from core.config import APP_NAME, APP_VERSION, LOG_FILE, ASSETS_DIR
 from database.database import Database
 from core.settings_manager import SettingsManager
 from core.shortcut import ensure_desktop_shortcut
+from core.frontend_resource import packaged_app_icon
 from core.provider_manager import ProviderManager
 from core.model_manager import ModelManager
 from widgets.main_window import MainWindow
@@ -81,7 +82,7 @@ def main():
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     icon_path = ASSETS_DIR / "icon.ico"
-    app_icon = QIcon(str(icon_path))
+    app_icon = packaged_app_icon() if getattr(sys, "frozen", False) else QIcon(str(icon_path))
     if app_icon.isNull():
         app_icon = QIcon(str(ASSETS_DIR / "icon-128.png"))
     app.setWindowIcon(app_icon)
@@ -99,7 +100,7 @@ def main():
     settings_mgr = SettingsManager()
     setup_logging(debug=settings_mgr.get("debug_logging", False))
     install_crash_guards()
-    ensure_desktop_shortcut(settings_mgr, APP_NAME, str(ASSETS_DIR / "icon.ico"))
+    ensure_desktop_shortcut(settings_mgr, APP_NAME, "" if getattr(sys, "frozen", False) else str(icon_path))
 
     logger = logging.getLogger("NexusAI")
     logger.info(f"Starting {APP_NAME} v{APP_VERSION}...")

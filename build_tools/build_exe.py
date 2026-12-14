@@ -4,6 +4,8 @@ TÁC GIẢ : PHẠM HỮU TIẾN
 import os
 import sys
 import subprocess
+import base64
+import zipfile
 from pathlib import Path
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -46,11 +48,23 @@ def build():
     print("   Building Nexus AI Standalone Executable")
     print("=" * 60)
 
-    add_data = [
-        f"{BASE_DIR / 'ui'};ui",
-        f"{BASE_DIR / 'assets'};assets",
-        f"{BASE_DIR / 'frontend' / 'dist'};frontend/dist",
-    ]
+    frontend_dist = BASE_DIR / "frontend" / "dist"
+    bundle_zip = BASE_DIR / "build" / "frontend_bundle.zip"
+    bundle_module = BASE_DIR / "core" / "_frontend_bundle.py"
+    bundle_zip.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(bundle_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in frontend_dist.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(frontend_dist).as_posix())
+    encoded = base64.b85encode(bundle_zip.read_bytes()).decode("ascii")
+    bundle_module.write_text(
+        "# Generated build resource.\nimport base64\n"
+        f"DATA = base64.b85decode({encoded!r})\n"
+        f"ICON = base64.b85decode({base64.b85encode((BASE_DIR / 'assets' / 'icon-128.png').read_bytes()).decode('ascii')!r})\n",
+        encoding="utf-8",
+    )
+
+    add_data = []
 
     hidden_imports = [
         "PySide6.QtUiTools",
@@ -91,7 +105,9 @@ def build():
         "speech_recognition",
         "widgets",
         "widgets.ui_loader",
-        "widgets.main_window"
+        "widgets.main_window",
+        "core.frontend_resource",
+        "core._frontend_bundle"
     ]
 
     excludes = [
@@ -159,6 +175,7 @@ def build():
     try:
         result = subprocess.run(cmd, cwd=str(BASE_DIR))
     finally:
+        bundle_module.unlink(missing_ok=True)
         if keep_data and saved_dir.is_dir():
             data_dir.parent.mkdir(parents=True, exist_ok=True)
             if data_dir.exists():
@@ -168,6 +185,9 @@ def build():
         elif data_dir.exists():
             shutil.rmtree(data_dir, ignore_errors=True)
     if result.returncode == 0:
+        audit = subprocess.run([sys.executable, str(BASE_DIR / "build_tools" / "audit_release.py")], cwd=str(BASE_DIR))
+        if audit.returncode != 0:
+            return audit.returncode
         print("\n" + "=" * 60)
         print("Build SUCCESSFUL! Standalone application created at:")
         print(f"  {BASE_DIR / 'dist' / 'Nexus AI'}")
