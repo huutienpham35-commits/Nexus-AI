@@ -24,6 +24,7 @@ if (-not $InstallRoot) {
 }
 
 $packageUrl = "https://github.com/huutienpham35-commits/Nexus-AI/releases/download/v1.0.0/Nexus-AI-v1.0.0-Windows-x64.zip"
+$packageSha256 = "D10E10EA8C92A9771E95F7FA71D0C927F41F529A389E1E70337E4C4AE58B8EBC"
 $logFile = Join-Path $env:TEMP "Nexus-AI-Installer.log"
 $desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Nexus AI.lnk"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusAI"
@@ -58,15 +59,23 @@ function Download-Package([string]$Url, [string]$Destination, [scriptblock]$OnSt
                 } elseif ($job.JobState -in @("Error", "Cancelled", "Acknowledged")) {
                     throw "BITS tải thất bại: $($job.ErrorDescription)"
                 }
-                $total = [Math]::Max(1L, [long]$job.BytesTotal)
-                $received = [long]$job.BytesTransferred
-                $downloadPercent = [Math]::Min(100, [int](($received / $total) * 100))
-                if ($downloadPercent -ne $lastPercent) {
-                    $lastPercent = $downloadPercent
-                    $progressPercent = 5 + [int]($downloadPercent * 0.40)
-                    $doneMb = [Math]::Round($received / 1MB, 1)
-                    $totalMb = [Math]::Round($total / 1MB, 1)
-                    & $OnStep $progressPercent "Đang tải ứng dụng... $doneMb MB / $totalMb MB"
+                $received = [double]$job.BytesTransferred
+                $totalRaw = [double]$job.BytesTotal
+                if ($totalRaw -ge 18446744073709500000 -or $totalRaw -le 0) {
+                    if ($lastPercent -ne 0) {
+                        $lastPercent = 0
+                        $doneMb = [Math]::Round($received / 1MB, 1)
+                        & $OnStep 5 "Đang kết nối máy chủ tải... $doneMb MB"
+                    }
+                } else {
+                    $downloadPercent = [Math]::Min(100, [int](($received / $totalRaw) * 100))
+                    if ($downloadPercent -ne $lastPercent) {
+                        $lastPercent = $downloadPercent
+                        $progressPercent = 5 + [int]($downloadPercent * 0.40)
+                        $doneMb = [Math]::Round($received / 1MB, 1)
+                        $totalMb = [Math]::Round($totalRaw / 1MB, 1)
+                        & $OnStep $progressPercent "Đang tải ứng dụng... $doneMb MB / $totalMb MB"
+                    }
                 }
                 Start-Sleep -Milliseconds 300
             }
@@ -138,10 +147,21 @@ function Install-NexusAI([scriptblock]$OnStep) {
     $download = Join-Path $env:TEMP "Nexus-AI-v1.0.0-Windows-x64.zip"
     if ($PackageArchive) {
         & $OnStep 45 "Đang đọc gói ứng dụng..."
-        Copy-Item -LiteralPath $PackageArchive -Destination $download -Force
+        $sourceFull = [IO.Path]::GetFullPath($PackageArchive)
+        $downloadFull = [IO.Path]::GetFullPath($download)
+        if ($sourceFull -ne $downloadFull) {
+            Copy-Item -LiteralPath $PackageArchive -Destination $download -Force
+        }
     } else {
         & $OnStep 5 "Đang tải Nexus AI..."
         Download-Package $packageUrl $download $OnStep
+    }
+
+    & $OnStep 46 "Đang xác minh gói ứng dụng..."
+    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
+    if ($actualHash -ne $packageSha256) {
+        Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue
+        throw "Gói tải về không hợp lệ hoặc chưa hoàn tất. Hãy thử lại."
     }
 
     & $OnStep 48 "Đang chuẩn bị..."
