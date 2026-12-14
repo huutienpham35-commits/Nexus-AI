@@ -21,8 +21,12 @@ if custom_data_dir:
     USER_DATA_DIR = Path(custom_data_dir)
 else:
     if sys.platform == "win32":
-        app_data_root = os.environ.get("APPDATA")
-        default_dir = Path(app_data_root) / APP_ID if app_data_root else BASE_DIR / "data"
+        if getattr(sys, "frozen", False):
+            local_root = os.environ.get("LOCALAPPDATA")
+            default_dir = Path(local_root) / "NexusAI" / "InstalledData" if local_root else BASE_DIR / "data"
+        else:
+            app_data_root = os.environ.get("APPDATA")
+            default_dir = Path(app_data_root) / APP_ID if app_data_root else BASE_DIR / "data"
     else:
         default_dir = Path.home() / ".local" / "share" / APP_ID
 

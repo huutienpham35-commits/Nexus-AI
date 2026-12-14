@@ -12,6 +12,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $dist "Nexus AI.exe"))) {
 }
 
 Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $output -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $temp -Force | Out-Null
 $installerSource = Join-Path $PSScriptRoot "installer\install.ps1"
 $installerText = [IO.File]::ReadAllText($installerSource, [Text.Encoding]::UTF8)
