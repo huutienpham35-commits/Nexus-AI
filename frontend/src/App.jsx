@@ -1416,7 +1416,6 @@ function ModelPicker({ anchor, onClose, models, sel, reasoning, onPick, onFavori
       ) : (
         <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}>
           <div style={{ fontWeight: 600, fontSize: 13 }}>CHƯA CÓ MODEL NÀO</div>
-          <div className="muted" style={{ fontSize: 12 }}>Model chỉ hiện sau khi nhà cung cấp kiểm tra kết nối thành công.</div>
         </div>
       )}
       <div className="msep" />
