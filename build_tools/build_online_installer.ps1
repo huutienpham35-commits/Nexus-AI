@@ -12,6 +12,35 @@ $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "online_installer\inst
 [IO.File]::WriteAllText((Join-Path $temp "install.ps1"), $source, [Text.Encoding]::Unicode)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "online_installer\install.cmd") -Destination $temp
 
+$payloadRoot = Join-Path $temp "payload"
+New-Item -ItemType Directory -Path $payloadRoot -Force | Out-Null
+$include = @("app", "assets", "core", "database", "providers", "widgets", "ui", "config")
+foreach ($name in $include) {
+    $sourceDir = Join-Path $root $name
+    $destination = Join-Path $payloadRoot $name
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    Get-ChildItem -LiteralPath $sourceDir -Force | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $destination -Recurse -Force
+    }
+}
+Get-ChildItem -LiteralPath $payloadRoot -Directory -Filter "__pycache__" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in @(".pyc", ".pyo") } |
+    Remove-Item -Force
+New-Item -ItemType Directory -Path (Join-Path $payloadRoot "frontend\dist") -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root "frontend\dist\index.html") -Destination (Join-Path $payloadRoot "frontend\dist\index.html")
+Copy-Item -LiteralPath (Join-Path $root "frontend\dist\vendor") -Destination (Join-Path $payloadRoot "frontend\dist\vendor") -Recurse -Force
+$requiredPayload = @(
+    (Join-Path $payloadRoot "app\main.py"),
+    (Join-Path $payloadRoot "core\config.py"),
+    (Join-Path $payloadRoot "config\requirements-runtime.txt"),
+    (Join-Path $payloadRoot "frontend\dist\index.html")
+)
+foreach ($required in $requiredPayload) {
+    if (-not (Test-Path -LiteralPath $required)) { throw "Source payload thiếu tệp bắt buộc: $required" }
+}
+Compress-Archive -Path "$payloadRoot\*" -DestinationPath (Join-Path $temp "Nexus-AI-source.zip") -CompressionLevel Optimal
+
 $sed = @"
 [Version]
 Class=IEXPRESS
@@ -38,11 +67,13 @@ SourceFiles=SourceFiles
 [Strings]
 FILE0="install.ps1"
 FILE1="install.cmd"
+FILE2="Nexus-AI-source.zip"
 [SourceFiles]
 SourceFiles0=$temp\
 [SourceFiles0]
 %FILE0%=
 %FILE1%=
+%FILE2%=
 "@
 $sedPath = Join-Path $temp "installer.sed"
 Set-Content -LiteralPath $sedPath -Value $sed -Encoding Unicode

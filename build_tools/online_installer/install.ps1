@@ -1,6 +1,6 @@
 param(
     [string]$InstallRoot = "",
-    [string]$PackageArchive = "",
+    [string]$SourcePayload = "",
     [switch]$Silent,
     [switch]$NoLaunch
 )
@@ -19,12 +19,8 @@ public static class NexusDpi {
 '@
 try { [NexusDpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}
 
-if (-not $InstallRoot) {
-    $InstallRoot = Join-Path $env:LOCALAPPDATA "Programs\Nexus AI"
-}
-
-$packageUrl = "https://github.com/huutienpham35-commits/Nexus-AI/releases/download/v1.0.0/Nexus-AI-v1.0.0-Windows-x64.zip"
-$packageSha256 = "D10E10EA8C92A9771E95F7FA71D0C927F41F529A389E1E70337E4C4AE58B8EBC"
+if (-not $InstallRoot) { $InstallRoot = Join-Path $env:LOCALAPPDATA "Programs\Nexus AI" }
+$payload = if ($SourcePayload) { $SourcePayload } else { Join-Path $PSScriptRoot "Nexus-AI-source.zip" }
 $logFile = Join-Path $env:TEMP "Nexus-AI-Installer.log"
 $desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Nexus AI.lnk"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusAI"
@@ -38,76 +34,43 @@ function Write-InstallLog([string]$Message) {
     }
 }
 
-function Download-Package([string]$Url, [string]$Destination, [scriptblock]$OnStep) {
-    Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
-    $bits = Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue
-    if ($bits) {
-        $displayName = "Nexus AI v1.0.0 " + [guid]::NewGuid().ToString("N")
-        Start-BitsTransfer -Source $Url -Destination $Destination -DisplayName $displayName -Description "Đang tải ứng dụng" -Asynchronous
-        $job = Get-BitsTransfer -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $displayName } | Select-Object -First 1
-        if (-not $job) { throw "Không tạo được tác vụ tải nền BITS." }
+function Find-Python {
+    $commands = @(
+        @{ File = "py.exe"; Args = @("-3.12") },
+        @{ File = "py.exe"; Args = @("-3") },
+        @{ File = "python.exe"; Args = @() }
+    )
+    foreach ($command in $commands) {
         try {
-            $lastPercent = -1
-            while ($true) {
-                $job = Get-BitsTransfer -Id $job.JobId -ErrorAction Stop
-                if ($job.JobState -eq "Transferred") {
-                    Complete-BitsTransfer -BitsJob $job
-                    break
-                }
-                if ($job.JobState -eq "TransientError") {
-                    Resume-BitsTransfer -BitsJob $job -Asynchronous | Out-Null
-                } elseif ($job.JobState -in @("Error", "Cancelled", "Acknowledged")) {
-                    throw "BITS tải thất bại: $($job.ErrorDescription)"
-                }
-                $received = [double]$job.BytesTransferred
-                $totalRaw = [double]$job.BytesTotal
-                if ($totalRaw -ge 18446744073709500000 -or $totalRaw -le 0) {
-                    if ($lastPercent -ne 0) {
-                        $lastPercent = 0
-                        $doneMb = [Math]::Round($received / 1MB, 1)
-                        & $OnStep 5 "Đang kết nối máy chủ tải... $doneMb MB"
-                    }
-                } else {
-                    $downloadPercent = [Math]::Min(100, [int](($received / $totalRaw) * 100))
-                    if ($downloadPercent -ne $lastPercent) {
-                        $lastPercent = $downloadPercent
-                        $progressPercent = 5 + [int]($downloadPercent * 0.40)
-                        $doneMb = [Math]::Round($received / 1MB, 1)
-                        $totalMb = [Math]::Round($totalRaw / 1MB, 1)
-                        & $OnStep $progressPercent "Đang tải ứng dụng... $doneMb MB / $totalMb MB"
-                    }
-                }
-                Start-Sleep -Milliseconds 300
-            }
-        } catch {
-            if ($job) { Remove-BitsTransfer -BitsJob $job -ErrorAction SilentlyContinue }
-            throw
-        }
-        return
+            $resolved = Get-Command $command.File -ErrorAction Stop
+            & $resolved.Source @($command.Args) -c "import sys; assert sys.version_info >= (3, 11)" 2>$null
+            if ($LASTEXITCODE -eq 0) { return $command }
+        } catch {}
     }
-
-    $lastError = $null
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        try {
-            & $OnStep 5 "Đang tải ứng dụng... lần $attempt/3"
-            Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing -TimeoutSec 1800
-            return
-        } catch {
-            $lastError = $_
-            Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
-            if ($attempt -lt 3) { Start-Sleep -Seconds (2 * $attempt) }
-        }
-    }
-    throw $lastError
+    return $null
 }
 
-function New-DesktopShortcut([string]$Executable, [string]$AppRoot) {
+function Refresh-Path {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machine;$user"
+}
+
+function Install-Python {
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (-not $winget) { throw "Máy chưa có Python 3.11+ và không tìm thấy winget. Hãy cài Python 3.12 rồi thử lại." }
+    & $winget.Source install --id Python.Python.3.12 --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    if ($LASTEXITCODE -ne 0) { throw "Không cài được Python 3.12 (mã $LASTEXITCODE)." }
+    Refresh-Path
+}
+
+function New-DesktopShortcut([string]$Pythonw, [string]$AppRoot) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($desktopLink)
-    $shortcut.TargetPath = $Executable
+    $shortcut.TargetPath = $Pythonw
+    $shortcut.Arguments = "`"$(Join-Path $AppRoot 'app\main.py')`""
     $shortcut.WorkingDirectory = $AppRoot
-    $icon = Join-Path $AppRoot "assets\icon.ico"
-    $shortcut.IconLocation = "$icon,0"
+    $shortcut.IconLocation = "$(Join-Path $AppRoot 'assets\icon.ico'),0"
     $shortcut.Description = "Nexus AI"
     $shortcut.Save()
 }
@@ -137,90 +100,69 @@ Start-Process -FilePath $cleanup -WindowStyle Hidden
 }
 
 function Install-NexusAI([scriptblock]$OnStep) {
-    Set-Content -LiteralPath $logFile -Value "Nexus AI Binary Installer v1.0.0" -Encoding UTF8
-    & $OnStep 3 "Đang kết nối..."
-    if (-not $PackageArchive) {
-        try { Invoke-WebRequest -Uri "https://github.com" -Method Head -UseBasicParsing -TimeoutSec 20 | Out-Null }
-        catch { throw "Không kết nối được Internet hoặc GitHub." }
-    }
+    Set-Content -LiteralPath $logFile -Value "Nexus AI Source Installer v1.0.0" -Encoding UTF8
+    if (-not (Test-Path -LiteralPath $payload)) { throw "Không tìm thấy gói ứng dụng trong installer." }
 
-    $download = Join-Path $env:TEMP "Nexus-AI-v1.0.0-Windows-x64.zip"
-    if ($PackageArchive) {
-        & $OnStep 45 "Đang đọc gói ứng dụng..."
-        $sourceFull = [IO.Path]::GetFullPath($PackageArchive)
-        $downloadFull = [IO.Path]::GetFullPath($download)
-        if ($sourceFull -ne $downloadFull) {
-            Copy-Item -LiteralPath $PackageArchive -Destination $download -Force
-        }
-    } else {
-        & $OnStep 5 "Đang tải Nexus AI..."
-        Download-Package $packageUrl $download $OnStep
-    }
-
-    & $OnStep 46 "Đang xác minh gói ứng dụng..."
-    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
-    if ($actualHash -ne $packageSha256) {
-        Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue
-        throw "Gói tải về không hợp lệ hoặc chưa hoàn tất. Hãy thử lại."
-    }
-
-    & $OnStep 48 "Đang chuẩn bị..."
-    $extract = Join-Path $env:TEMP ("Nexus-AI-package-" + [guid]::NewGuid().ToString("N"))
-    Expand-Archive -LiteralPath $download -DestinationPath $extract -Force
-    $binary = Get-ChildItem -LiteralPath $extract -Filter "Nexus AI.exe" -File -Recurse | Select-Object -First 1
-    if (-not $binary) { throw "Gói ứng dụng không hợp lệ hoặc thiếu Nexus AI.exe." }
-    $packagePath = $binary.Directory.FullName
+    & $OnStep 5 "Đang chuẩn bị..."
     $workRoot = "$InstallRoot.installing"
     $backupRoot = "$InstallRoot.previous"
     Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
-    Copy-Item -Path (Join-Path $packagePath "*") -Destination $workRoot -Recurse -Force
-    Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
+    Expand-Archive -LiteralPath $payload -DestinationPath $workRoot -Force
 
-    & $OnStep 88 "Đang kiểm tra ứng dụng..."
-    $required = @(
-        (Join-Path $workRoot "Nexus AI.exe"),
-        (Join-Path $workRoot "_internal\frontend\dist\index.html"),
-        (Join-Path $workRoot "_internal\PySide6\Qt6WebEngineCore.dll")
-    )
-    foreach ($path in $required) {
-        if (-not (Test-Path -LiteralPath $path)) { throw "Cài đặt thiếu tệp: $path" }
+    & $OnStep 18 "Đang kiểm tra Python..."
+    $python = Find-Python
+    if (-not $python) {
+        & $OnStep 22 "Đang cài Python 3.12..."
+        Install-Python
+        $python = Find-Python
+        if (-not $python) { throw "Đã cài Python nhưng chưa tìm thấy Python 3.11 trở lên." }
     }
+
+    & $OnStep 32 "Đang tạo môi trường thư viện riêng..."
+    $venv = Join-Path $workRoot ".venv"
+    $resolvedPython = (Get-Command $python.File -ErrorAction Stop).Source
+    & $resolvedPython @($python.Args) -m venv $venv
+    if ($LASTEXITCODE -ne 0) { throw "Không tạo được môi trường Python riêng." }
+    $venvPython = Join-Path $venv "Scripts\python.exe"
+
+    & $OnStep 42 "Đang cập nhật trình cài thư viện..."
+    & $venvPython -m pip install --disable-pip-version-check --upgrade pip wheel
+    if ($LASTEXITCODE -ne 0) { throw "Không cập nhật được pip." }
+
+    & $OnStep 52 "Đang cài thư viện giao diện và AI..."
+    & $venvPython -m pip install --disable-pip-version-check -r (Join-Path $workRoot "config\requirements-runtime.txt")
+    if ($LASTEXITCODE -ne 0) { throw "Không cài được thư viện Python." }
+
+    & $OnStep 90 "Đang kiểm tra ứng dụng..."
+    $required = @(
+        (Join-Path $workRoot "app\main.py"),
+        (Join-Path $workRoot "frontend\dist\index.html"),
+        (Join-Path $venv "Lib\site-packages\PySide6\QtWebEngineCore.pyd"),
+        (Join-Path $venv "Scripts\pythonw.exe")
+    )
+    foreach ($path in $required) { if (-not (Test-Path -LiteralPath $path)) { throw "Cài đặt thiếu tệp: $path" } }
 
     & $OnStep 97 "Đang hoàn tất cài đặt..."
     Get-Process -Name "Nexus AI" -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Milliseconds 500
     Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $InstallRoot) {
-        Move-Item -LiteralPath $InstallRoot -Destination $backupRoot -Force
-    }
-    try {
-        Move-Item -LiteralPath $workRoot -Destination $InstallRoot -Force
-    } catch {
-        if ((Test-Path -LiteralPath $backupRoot) -and -not (Test-Path -LiteralPath $InstallRoot)) {
-            Move-Item -LiteralPath $backupRoot -Destination $InstallRoot -Force
-        }
+    if (Test-Path -LiteralPath $InstallRoot) { Move-Item -LiteralPath $InstallRoot -Destination $backupRoot -Force }
+    try { Move-Item -LiteralPath $workRoot -Destination $InstallRoot -Force }
+    catch {
+        if ((Test-Path -LiteralPath $backupRoot) -and -not (Test-Path -LiteralPath $InstallRoot)) { Move-Item -LiteralPath $backupRoot -Destination $InstallRoot -Force }
         throw
     }
     Remove-Item -LiteralPath $backupRoot -Recurse -Force -ErrorAction SilentlyContinue
-    $appExe = Join-Path $InstallRoot "Nexus AI.exe"
-    New-DesktopShortcut $appExe $InstallRoot
+    $pythonw = Join-Path $InstallRoot ".venv\Scripts\pythonw.exe"
+    New-DesktopShortcut $pythonw $InstallRoot
     Register-Uninstaller $InstallRoot
     & $OnStep 100 "Cài đặt hoàn tất."
-
-    if (-not $NoLaunch) {
-        Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot
-    }
+    if (-not $NoLaunch) { Start-Process -FilePath $pythonw -ArgumentList "`"$(Join-Path $InstallRoot 'app\main.py')`"" -WorkingDirectory $InstallRoot }
 }
 
 if ($Silent) {
-    try {
-        Install-NexusAI { param($percent, $message) Write-InstallLog "$percent% $message"; Write-Progress -Activity "Cài đặt Nexus AI" -Status $message -PercentComplete $percent }
-        exit 0
-    } catch {
-        Write-InstallLog "LỖI: $($_.Exception.ToString())"
-        exit 1
-    }
+    try { Install-NexusAI { param($percent, $message) Write-InstallLog "$percent% $message" }; exit 0 }
+    catch { Write-InstallLog "LỖI: $($_.Exception.ToString())"; exit 1 }
 }
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -270,15 +212,12 @@ $browse.Add_Click({
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
     $dialog.Description = "Chọn thư mục cài đặt Nexus AI"
     $dialog.SelectedPath = $pathBox.Text
-    $dialog.ShowNewFolderButton = $true
-    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-        $pathBox.Text = Join-Path $dialog.SelectedPath "Nexus AI"
-    }
+    if ($dialog.ShowDialog() -eq "OK") { $pathBox.Text = Join-Path $dialog.SelectedPath "Nexus AI" }
 })
 $form.Controls.Add($browse)
 
 $status = New-Object System.Windows.Forms.Label
-$status.Text = "Sẵn sàng tải và cài đặt Nexus AI. Cần kết nối Internet."
+$status.Text = "Sẵn sàng cài đặt thư viện. Cần kết nối Internet."
 $status.Location = New-Object Drawing.Point(38, 196)
 $status.Size = New-Object Drawing.Size(606, 42)
 $form.Controls.Add($status)
@@ -286,7 +225,6 @@ $form.Controls.Add($status)
 $progress = New-Object System.Windows.Forms.ProgressBar
 $progress.Location = New-Object Drawing.Point(38, 242)
 $progress.Size = New-Object Drawing.Size(606, 24)
-$progress.Style = "Continuous"
 $form.Controls.Add($progress)
 
 $percentLabel = New-Object System.Windows.Forms.Label
@@ -313,91 +251,30 @@ $install.ForeColor = [Drawing.Color]::White
 $install.FlatStyle = "Flat"
 $form.Controls.Add($install)
 
-$script:installProcess = $null
-$script:closeRequested = $false
-
+$script:worker = $null
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 250
 $timer.Add_Tick({
-    if (Test-Path -LiteralPath $logFile) {
-        $last = Get-Content -LiteralPath $logFile -Tail 1 -ErrorAction SilentlyContinue
-        if ($last -match '\s(\d{1,3})%\s(.+)$') {
-            $value = [Math]::Min(100, [Math]::Max(0, [int]$matches[1]))
-            $progress.Value = $value
-            $percentLabel.Text = "$value%"
-            $status.Text = $matches[2]
-        }
+    if (Test-Path $logFile) {
+        $last = Get-Content $logFile -Tail 1 -ErrorAction SilentlyContinue
+        if ($last -match '\s(\d{1,3})%\s(.+)$') { $progress.Value = [int]$matches[1]; $percentLabel.Text = "$($matches[1])%"; $status.Text = $matches[2] }
     }
-    if ($script:installProcess -and $script:installProcess.HasExited) {
-        $timer.Stop()
-        $pathBox.Enabled = $true
-        $browse.Enabled = $true
-        $cancel.Enabled = $true
-        if ($script:installProcess.ExitCode -eq 0) {
-            $script:installed = $true
-            $progress.Value = 100
-            $percentLabel.Text = "100%"
-            $status.Text = "Cài đặt hoàn tất. Nexus AI đã sẵn sàng."
-            $install.Text = "MỞ NEXUS AI"
-            $install.Enabled = $true
-            $cancel.Text = "ĐÓNG"
-        } else {
-            $status.Text = "Cài đặt thất bại. Xem log: $logFile"
-            $install.Text = "THỬ LẠI"
-            $install.Enabled = $true
-            [System.Windows.Forms.MessageBox]::Show("Quá trình cài đặt gặp lỗi.`n`nLog: $logFile", "Nexus AI", "OK", "Error") | Out-Null
-        }
-        $script:installProcess = $null
+    if ($script:worker -and $script:worker.HasExited) {
+        $timer.Stop(); $pathBox.Enabled = $true; $browse.Enabled = $true; $cancel.Enabled = $true
+        if ($script:worker.ExitCode -eq 0) { $script:installed = $true; $progress.Value = 100; $percentLabel.Text = "100%"; $status.Text = "Cài đặt hoàn tất."; $install.Text = "MỞ NEXUS AI"; $install.Enabled = $true; $cancel.Text = "ĐÓNG" }
+        else { $status.Text = "Cài đặt thất bại. Xem log: $logFile"; $install.Text = "THỬ LẠI"; $install.Enabled = $true; [System.Windows.Forms.MessageBox]::Show("Quá trình cài đặt gặp lỗi.`n`nLog: $logFile", "Nexus AI", "OK", "Error") | Out-Null }
+        $script:worker = $null
     }
 })
 
-$cancel.Add_Click({
-    if ($script:installProcess -and -not $script:installProcess.HasExited) {
-        $answer = [System.Windows.Forms.MessageBox]::Show("Cài đặt đang chạy. Bạn có muốn hủy không?", "Nexus AI", "YesNo", "Warning")
-        if ($answer -eq "Yes") {
-            Stop-Process -Id $script:installProcess.Id -Force -ErrorAction SilentlyContinue
-            $timer.Stop()
-            $status.Text = "Đã hủy cài đặt."
-            $install.Enabled = $true
-            $pathBox.Enabled = $true
-            $browse.Enabled = $true
-            $cancel.Enabled = $true
-            $script:installProcess = $null
-        }
-    } else { $form.Close() }
-})
-
+$cancel.Add_Click({ if ($script:worker -and -not $script:worker.HasExited) { Stop-Process -Id $script:worker.Id -Force; $timer.Stop(); $status.Text = "Đã hủy cài đặt."; $install.Enabled = $true; $pathBox.Enabled = $true; $browse.Enabled = $true; $script:worker = $null } else { $form.Close() } })
 $install.Add_Click({
-    if ($script:installed) {
-        $appExe = Join-Path $InstallRoot "Nexus AI.exe"
-        Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot
-        $form.Close()
-        return
-    }
-    $selectedPath = $pathBox.Text.Trim()
-    if (-not $selectedPath -or -not [IO.Path]::IsPathRooted($selectedPath)) {
-        [System.Windows.Forms.MessageBox]::Show("Hãy nhập một đường dẫn cài đặt đầy đủ.", "Nexus AI", "OK", "Warning") | Out-Null
-        return
-    }
-    $InstallRoot = $selectedPath
-    $install.Enabled = $false
-    $pathBox.Enabled = $false
-    $browse.Enabled = $false
-    $progress.Value = 0
-    $percentLabel.Text = "0%"
-    $status.Text = "Đang khởi động trình cài đặt nền..."
-    Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue
-    $packageArgument = if ($PackageArchive) { " -PackageArchive `"$PackageArchive`"" } else { "" }
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallRoot `"$InstallRoot`"$packageArgument -Silent -NoLaunch"
-    $script:installProcess = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru
-    $timer.Start()
-})
-
-$form.Add_FormClosing({ param($sender, $eventArgs)
-    if ($script:installProcess -and -not $script:installProcess.HasExited) {
-        $eventArgs.Cancel = $true
-        $cancel.PerformClick()
-    }
+    if ($script:installed) { $pythonw = Join-Path $InstallRoot ".venv\Scripts\pythonw.exe"; Start-Process $pythonw -ArgumentList "`"$(Join-Path $InstallRoot 'app\main.py')`"" -WorkingDirectory $InstallRoot; $form.Close(); return }
+    $selected = $pathBox.Text.Trim(); if (-not [IO.Path]::IsPathRooted($selected)) { [System.Windows.Forms.MessageBox]::Show("Hãy nhập đường dẫn đầy đủ.") | Out-Null; return }
+    $InstallRoot = $selected; $install.Enabled = $false; $pathBox.Enabled = $false; $browse.Enabled = $false; Remove-Item $logFile -Force -ErrorAction SilentlyContinue
+    $sourceArg = if ($SourcePayload) { " -SourcePayload `"$SourcePayload`"" } else { "" }
+    $args = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallRoot `"$InstallRoot`"$sourceArg -Silent -NoLaunch"
+    $script:worker = Start-Process powershell.exe -ArgumentList $args -WindowStyle Hidden -PassThru; $timer.Start()
 })
 
 [void]$form.ShowDialog()
